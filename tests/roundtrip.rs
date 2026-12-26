@@ -113,6 +113,48 @@ fn seal_open_directory_roundtrip() {
     fs::remove_dir_all(&work).ok();
 }
 
+/// Every archive in tests/fixtures was sealed by an older build, named by its
+/// commit. All of them must keep opening, whatever the dependencies become.
+#[test]
+fn opens_archives_sealed_by_older_builds() {
+    if !require_tools() {
+        return;
+    }
+
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let work = unique_tmp("fixtures");
+    let mut opened = 0;
+    for entry in fs::read_dir(&fixtures).unwrap() {
+        let archive = entry.unwrap().path();
+        let name = archive.file_stem().unwrap().to_string_lossy().into_owned();
+        let restored = work.join(&name);
+
+        let open = run_zsc_with_pass(
+            &[Path::new("-d"), &archive, &restored],
+            "old archives must open",
+        );
+        assert!(
+            open.status.success(),
+            "{name} no longer opens: stderr={}",
+            String::from_utf8_lossy(&open.stderr)
+        );
+        assert_eq!(
+            fs::read(restored.join("a.txt")).unwrap(),
+            b"sealed by an older zsc\n",
+            "{name}"
+        );
+        assert_eq!(
+            fs::read(restored.join("sub/b.txt")).unwrap(),
+            b"nested\n",
+            "{name}"
+        );
+        opened += 1;
+    }
+    assert!(opened >= 2, "fixtures are missing");
+
+    fs::remove_dir_all(&work).ok();
+}
+
 #[test]
 fn open_with_wrong_passphrase_fails() {
     if !require_tools() {
