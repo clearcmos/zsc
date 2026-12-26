@@ -24,6 +24,7 @@ src/
   explore.rs    Explore command: decrypt to /dev/shm, xdg-open, cleanup
 tests/
   roundtrip.rs  Integration tests: spawn the binary end-to-end (skipped when tar/zstd missing)
+  fixtures/     Archives sealed by older builds, named by commit; every build must open them
 ```
 
 No unsafe code except `from_raw_fd` for `--passphrase-fd`.
@@ -46,6 +47,8 @@ Unit tests live next to the modules they cover (`src/crypto.rs`, `src/format.rs`
 The full serialized header is fed to every chunk's AEAD as associated data (AAD), so any tampering with magic, KDF params, salt, or nonce causes chunk 0 to fail authentication. The v0.1 format used magic `ZSC\x01` without AAD; that format is incompatible and v2 binaries refuse to read it.
 
 `read_from` also enforces sanity bounds on the KDF params (`m_cost <= 4 GiB`, `t_cost <= 100`, `p_cost <= 256`) and rejects archives that exceed them. The KDF runs before any chunk is authenticated, so without these bounds a crafted archive could trigger a multi-GB allocation before the AAD check could reject it.
+
+Existing archives must stay readable. `tests/fixtures/` holds archives sealed by older builds and `output_matches_first_v2_build` in `src/crypto.rs` holds fixed key and ciphertext values. If a dependency bump fails either, reject the bump: never regenerate a fixture or update the values. After a change to sealing, add a fixture sealed by the new build, with the same contents and passphrase as the others.
 
 ## Crypto Choices
 

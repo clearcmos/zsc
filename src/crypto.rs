@@ -117,6 +117,42 @@ mod tests {
         assert_ne!(*k1, *k2);
     }
 
+    fn hex(bytes: &[u8]) -> String {
+        bytes.iter().map(|b| format!("{b:02x}")).collect()
+    }
+
+    /// Fixed outputs of the first v2 build (argon2 0.5.3, chacha20poly1305
+    /// 0.10.1). A dependency bump that changes one of them makes existing
+    /// archives unreadable: reject the bump, never update these values.
+    #[test]
+    fn output_matches_first_v2_build() {
+        let h = ZscHeader {
+            m_cost: 8 * 1024,
+            t_cost: 3,
+            p_cost: 4,
+            salt: *b"0123456789abcdef",
+            nonce: *b"zsc fixed nonce 24 bytes",
+        };
+        let key = derive_key("old archives must open", &h).unwrap();
+        assert_eq!(
+            hex(key.as_ref()),
+            "021656cc3c59029189af1b7112a06a1644fb475614136080987712268c88f47d"
+        );
+
+        let cipher = make_cipher(&key);
+        let aad = h.serialize();
+        for (counter, expected) in [
+            (0, "ffb36316d1bdfe80cead3034ac154c506f5d0d97b1"),
+            (1, "a2f3ec0f0cb62fbc5e09785e1804a77e0e1eedcf2d"),
+            (300, "f973ebf35b67bcd585c3341518b373206bf3143d8c"),
+        ] {
+            let ct = encrypt_chunk(&cipher, &h.nonce, counter, b"chunk", &aad).unwrap();
+            assert_eq!(hex(&ct), expected, "chunk {counter}");
+            let pt = decrypt_chunk(&cipher, &h.nonce, counter, &ct, &aad).unwrap();
+            assert_eq!(pt, b"chunk");
+        }
+    }
+
     #[test]
     fn encrypt_decrypt_roundtrip() {
         let h = test_header();
